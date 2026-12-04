@@ -15,12 +15,12 @@ Emacs client for [[https://github.com/vim-denops/denops.vim][denops.vim]], enabl
 ** Requirements
 
 - Emacs 26.1 or later
-- [[https://deno.land/][Deno]] runtime
-- [[https://github.com/vim-denops/denops.vim][denops.vim]] (for the server component)
+- =msgpack.el= 0.1.1 or later, available from MELPA
+- [[https://deno.land/][Deno]] and a [[https://github.com/vim-denops/denops.vim][denops.vim]] v6–v8 checkout for the server
 
 ** Installation
 
-Clone this repository and add it to your load-path:
+Install =msgpack= from MELPA. Clone this repository and add it to your load path:
 
 #+begin_src elisp
 (add-to-list 'load-path "/path/to/denops.el")
@@ -29,35 +29,52 @@ Clone this repository and add it to your load-path:
 
 ** Usage
 
-*** Starting the Denops Server
+*** Starting a managed server
 
-First, start the denops server in a terminal:
+Set =denops-server-directory= to your =denops.vim= checkout. Keep
+=denops-server-host= set to =local= to let Emacs manage the Deno process.
+Set =denops-server-port= to zero to let the server choose a free port.
+
+#+begin_src elisp
+(setq denops-server-directory "/path/to/denops.vim"
+      denops-server-port 0)
+#+end_src
+
+Run =M-x denops-start-server= to start Deno, connect, and load plugins.
+Place each plugin at =NAME/main.ts= in a directory listed in
+=denops-load-path= (by default, the =denops/= directory in your Emacs
+configuration). Use =M-x denops-stop-server= to disconnect and stop Deno.
+Startup and server messages are recorded in =*denops*=.
+
+*** Connecting to an existing server
+
+Start a server on loopback from the =denops.vim= checkout:
 
 #+begin_src bash
-deno run -A /path/to/denops.vim/denops/@denops-private/cli.ts --port 50635
+deno run -A denops/@denops-private/cli.ts --hostname 127.0.0.1 --port 50635
 #+end_src
 
-*** Connecting from Emacs
+Set =denops-server-directory= to =nil= and =denops-server-port= to the
+server's port, then run =M-x denops-start-server=. Stopping the Emacs
+connection leaves the external server running.
 
-Connect to the running server:
+*** Calling plugins
 
 #+begin_src elisp
-M-x denops-start-server
+(denops-request "helloworld" "echo" "Hello from Emacs")
 #+end_src
 
-*** Calling Denops Plugins
+The client returns the RPC result as a Lisp value and signals an error
+for failed calls. JSON is the default transport. Set
+=denops-server-protocol= to =msgpack= before connecting to use MessagePack
+RPC. With =denops.vim= v6, use JSON on current Deno releases because
+v6's MessagePack dependency relies on older Deno Node compatibility
+behavior. MessagePack with v6 was verified on Deno 1.46.3.
 
-Use ~denops--send-notify~ to invoke denops plugin functions:
-
-#+begin_src elisp
-(denops--send-notify "invoke" "dispatch" ["plugin-name" "method" [args]])
-#+end_src
-
-Example:
-
-#+begin_src elisp
-(denops--send-notify "invoke" "dispatch" ["helloworld" "maze" []])
-#+end_src
+The host implements =denops.cmd("enew")= and =denops.call("setline", ...)=
+for basic buffer output. Plugins that use other Vim APIs may require
+additional host functions. Use a trusted server and trusted plugin
+code. Locally managed plugins run with Deno's =-A= permissions.
 
 ** License
 

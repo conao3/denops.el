@@ -26,33 +26,68 @@
 
 (require 'denops-subr)
 
-(defun denops-method--denops/api/cmd (args)
-  "Call denops#api#cmd with ARGS."
-  (let ((cmd (read (format "(%s)" (nth 0 args))))
-        (_context (nth 1 args)))
-    (pcase cmd
-      (`(enew)
-       (let ((buf (generate-new-buffer "*denops*")))
-         (pop-to-buffer buf)
-         (setq denops--current-buffer buf)))
-      (_
-       (denops--logging (format "Not implemented: denops/api/cmd %S" args)))))
+(defun denops-method--cmd (command)
+  "Run the supported Vim COMMAND."
+  (cond
+   ((equal command "enew")
+    (setq denops--current-buffer (generate-new-buffer "*denops output*"))
+    (pop-to-buffer denops--current-buffer))
+   ((string-match-p
+     "\\`doautocmd <nomodeline> User DenopsSystemPlugin[-A-Za-z]*:[-A-Za-z0-9_]+\\'"
+     command))
+   (t (error "Unsupported Denops command: %s" command)))
   0)
 
-(defun denops-method--setline (args)
-  "Call setline with ARGS."
-  (let ((lnum (nth 0 args))
-        (line (nth 1 args)))
-    (denops--logging (format "Current buffer: %s" (current-buffer)))
+(defun denops-method--setline (number lines)
+  "Replace lines from line NUMBER with LINES in the Denops buffer."
+  (let ((lines (if (stringp lines) (list lines) (append lines nil))))
     (with-current-buffer denops--current-buffer
       (save-excursion
         (goto-char (point-min))
-        (forward-line (1- lnum))
-        (delete-region (point) (line-end-position))
-        (dolist (elm (if (listp line) line (list line)))
-          (insert elm)
-          (newline)))))
-  0)
+        (if (or (< number 1) (> (forward-line (1- number)) 0))
+            1
+          (when (and lines (eobp) (not (bolp)))
+            (newline))
+          (while lines
+            (delete-region (point) (line-end-position))
+            (insert (pop lines))
+            (if (eobp)
+                (when lines (newline))
+              (forward-line 1)))
+          0)))))
+
+(defun denops-method--call (process name args)
+  "Handle a host call on PROCESS to NAME with ARGS."
+  (pcase name
+    ("denops#_internal#meta#get"
+     (let ((meta (make-hash-table :test 'equal)))
+       (puthash "host" (if (eq (process-get process 'denops-protocol) 'json)
+                           "vim" "nvim")
+                meta)
+       (puthash "version" emacs-version meta)
+       (puthash "mode" "release" meta)
+       (puthash "platform" (pcase system-type
+                             ('darwin "mac")
+                             ((or 'windows-nt 'ms-dos 'cygwin) "windows")
+                             (_ "linux"))
+                meta)
+       meta))
+    ("denops#_internal#event#emit"
+     (when (equal (elt args 0) "DenopsSystemReady")
+       (process-put process 'denops-ready t))
+     0)
+    ("execute"
+     (if (equal (elt args 0) "doautocmd <nomodeline> User DenopsReady")
+         (progn (process-put process 'denops-ready t) "")
+       (error "Unsupported Denops execute call: %S" args)))
+    ("denops#api#cmd" (denops-method--cmd (elt args 0)))
+    ("setline" (denops-method--setline (elt args 0) (elt args 1)))
+    ((or "denops#_internal#echo#log" "denops#_internal#echo#info"
+         "denops#_internal#echo#warn" "denops#_internal#echo#error"
+         "denops#_internal#echo#debug")
+     (denops--logging (mapconcat (lambda (arg) (format "%s" arg)) args " "))
+     0)
+    (_ (error "Unsupported Denops host function: %s" name))))
 
 (provide 'denops-method)
 ;;; denops-method.el ends here

@@ -25,25 +25,50 @@
 ;;; Code:
 
 (defcustom denops-server-host 'local
-  "Denops server host."
+  "Denops server host.
+Use `local' to connect to loopback or start a configured local server."
   :type '(choice (const :tag "Local" local)
                  (string :tag "Host"))
   :group 'denops)
 
 (defcustom denops-server-port 50635
-  "Denops server port."
+  "Denops TCP port.
+Use zero to let a managed server choose a free port."
   :type 'integer
   :group 'denops)
 
+(defcustom denops-server-directory nil
+  "Directory of the denops.vim checkout for a managed server.
+When nil, connect to an existing TCP server.  This option only
+applies when `denops-server-host' is `local'."
+  :type '(choice (const :tag "External server" nil) directory)
+  :group 'denops)
+
+(defcustom denops-deno-program "deno"
+  "Deno executable used to start a managed server."
+  :type 'string
+  :group 'denops)
+
+(defcustom denops-server-protocol 'json
+  "Denops TCP transport.
+Use `json' for Vim's JSON channel or `msgpack' for MessagePack RPC."
+  :type '(choice (const json) (const msgpack))
+  :group 'denops)
+
+(defcustom denops-timeout 30
+  "Maximum number of seconds to wait for startup or an RPC reply."
+  :type 'number
+  :group 'denops)
+
 (defcustom denops-load-path (list (locate-user-emacs-file "denops"))
-  "Denops load path."
+  "Directories containing plugins as NAME/main.ts."
   :type '(repeat directory)
   :group 'denops)
 
 (defvar denops--buffer nil)
 (defvar denops--process nil)
-(defvar denops--msgid 0)
-
+(defvar denops--server-process nil)
+(defvar denops--starting nil)
 (defvar denops--current-buffer nil)
 
 (provide 'denops-var)
