@@ -47,7 +47,7 @@
                  (lambda (elm) (format "%s:%s" (car elm) (cdr elm)))
                  (nreverse pairs)
                  ",")))
-    (format "[%s]" (mapconcat 'denops-json-encode obj ","))))
+    (format "[%s]" (mapconcat #'denops-json-encode obj ","))))
 
 (defun denops-json-encode (obj)
   "Encode OBJ to JSON string."
