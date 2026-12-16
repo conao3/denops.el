@@ -6,4 +6,4 @@
  (denops
   (recipe . (denops :fetcher github :repo "conao3/denops.el"))))
 
-(dev-dependency cort)
+(dev-dependency cort msgpack)

@@ -15,12 +15,11 @@ Emacs client for [[https://github.com/vim-denops/denops.vim][denops.vim]], enabl
 ** Requirements
 
 - Emacs 26.1 or later
-- =msgpack.el= 0.1.1 or later, available from MELPA
-- [[https://deno.land/][Deno]] and a [[https://github.com/vim-denops/denops.vim][denops.vim]] v6–v8 checkout for the server
+- [[https://deno.land/][Deno]] and a [[https://github.com/vim-denops/denops.vim][denops.vim]] v6–v8 checkout if running your own server
 
 ** Installation
 
-Install =msgpack= from MELPA. Clone this repository and add it to your load path:
+Clone this repository and add it to your load path. The default JSON transport has no additional Emacs package dependencies.
 
 #+begin_src elisp
 (add-to-list 'load-path "/path/to/denops.el")
@@ -55,7 +54,7 @@ deno run -A denops/@denops-private/cli.ts --hostname 127.0.0.1 --port 50635
 #+end_src
 
 Set =denops-server-directory= to =nil= and =denops-server-port= to the
-server's port, then run =M-x denops-start-server=. Stopping the Emacs
+server's nonzero port, then run =M-x denops-start-server=. Stopping the Emacs
 connection leaves the external server running.
 
 *** Calling plugins
@@ -65,9 +64,18 @@ connection leaves the external server running.
 #+end_src
 
 The client returns the RPC result as a Lisp value and signals an error
-for failed calls. JSON is the default transport. Set
-=denops-server-protocol= to =msgpack= before connecting to use MessagePack
-RPC. With =denops.vim= v6, use JSON on current Deno releases because
+for failed calls. Use =(denops-connected-p)= to check whether the
+client is ready for plugin calls; it returns =nil= during startup and
+after a disconnect.
+
+=denops-timeout= limits each startup wait and each request. Pressing
+=C-g= or reaching the timeout stops Emacs from waiting, not the plugin
+from running. Check for side effects before retrying a non-idempotent
+call. The =*denops*= buffer contains server logs and disconnect details.
+
+To use MessagePack RPC, install =msgpack.el= 0.1.1 or later from MELPA
+and set =denops-server-protocol= to =msgpack= before connecting.
+With =denops.vim= v6, use JSON on current Deno releases because
 v6's MessagePack dependency relies on older Deno Node compatibility
 behavior. MessagePack with v6 was verified on Deno 1.46.3.
 
@@ -75,6 +83,22 @@ The host implements =denops.cmd("enew")= and =denops.call("setline", ...)=
 for basic buffer output. Plugins that use other Vim APIs may require
 additional host functions. Use a trusted server and trusted plugin
 code. Locally managed plugins run with Deno's =-A= permissions.
+
+** Development
+
+Run =make check= with Keg to lint, compile, and run the unit tests. The
+tests use local fake processes rather than Deno or a TCP server. To run
+them with already-installed dependencies, pass the local package
+directories to Emacs:
+
+#+begin_src sh
+emacs -Q --batch -L . -L /path/to/cort -L /path/to/ansi \
+  -l denops-tests.el -f cort-test-run
+#+end_src
+
+Add =-L /path/to/msgpack= before loading the tests to include the
+MessagePack codec round-trip test. The mock handshake tests exercise
+both protocols regardless.
 
 ** License
 

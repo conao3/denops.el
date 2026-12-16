@@ -51,12 +51,13 @@ applies when `denops-server-host' is `local'."
 
 (defcustom denops-server-protocol 'json
   "Denops TCP transport.
-Use `json' for Vim's JSON channel or `msgpack' for MessagePack RPC."
+Use `json' for Vim's JSON channel or `msgpack' for MessagePack RPC.
+The latter requires the optional msgpack package."
   :type '(choice (const json) (const msgpack))
   :group 'denops)
 
 (defcustom denops-timeout 30
-  "Maximum number of seconds to wait for startup or an RPC reply."
+  "Maximum number of seconds per startup stage or RPC reply."
   :type 'number
   :group 'denops)
 

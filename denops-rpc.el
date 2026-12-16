@@ -25,8 +25,21 @@
 ;;; Code:
 
 (require 'json)
-(require 'msgpack)
 (require 'denops-method)
+
+(declare-function msgpack-read "ext:msgpack" (&rest args))
+(declare-function msgpack-encode "ext:msgpack" (obj))
+(defvar msgpack-false)
+(defvar msgpack-null)
+
+(defun denops-rpc--check-protocol (protocol)
+  "Check that PROTOCOL is supported and its codec is available."
+  (pcase protocol
+    ('json nil)
+    ('msgpack
+     (unless (require 'msgpack nil t)
+       (user-error "Denops MessagePack transport requires the msgpack package")))
+    (_ (user-error "Unsupported Denops protocol: %S" protocol))))
 
 (defconst denops-rpc--json-syntax-table
   (let ((table (make-syntax-table)))
@@ -62,14 +75,14 @@
 
 (defun denops-rpc--send (process frame)
   "Encode FRAME and send it to PROCESS."
-  (let ((msgpack-false :json-false)
-        (msgpack-null nil)
-        (json-false :json-false)
-        (json-null nil))
-    (process-send-string
-     process
-     (if (eq (process-get process 'denops-protocol) 'json)
-         (concat (json-encode frame) "\n")
+  (process-send-string
+   process
+   (if (eq (process-get process 'denops-protocol) 'json)
+       (let ((json-false :json-false)
+             (json-null nil))
+         (concat (json-encode frame) "\n"))
+     (let ((msgpack-false :json-false)
+           (msgpack-null nil))
        (msgpack-encode frame)))))
 
 (defun denops-rpc--host-call (process id method args)
@@ -96,9 +109,10 @@
 (defun denops-rpc--response (process id result error)
   "Store RESULT and ERROR for request ID on PROCESS."
   (let ((pending (gethash id (process-get process 'denops-pending))))
-    (when pending
-      (setcar pending t)
-      (setcdr pending (cons result error)))))
+    ;; A completed reply must not change while processing a batch of frames.
+    (when (and pending (not (car pending)))
+      (setcdr pending (cons result error))
+      (setcar pending t))))
 
 (defun denops-rpc--dispatch (process frame)
   "Dispatch one RPC FRAME received from PROCESS."
@@ -136,19 +150,22 @@
 
 (defun denops-rpc--filter (process chunk)
   "Buffer TCP CHUNK from PROCESS and handle any complete frames."
-  (condition-case err
-      (progn
-        (with-current-buffer (process-buffer process)
-          (goto-char (point-max))
-          (insert chunk))
-        (let (frame)
-          (while (and (process-live-p process)
-                      (setq frame (denops-rpc--take-frame process)))
-            (denops-rpc--dispatch process frame))))
-    (error
-     (process-put process 'denops-error (error-message-string err))
-     (denops--logging (error-message-string err))
-     (delete-process process))))
+  (save-match-data
+    (condition-case err
+        (when (process-live-p process)
+          (with-current-buffer (process-buffer process)
+            (goto-char (point-max))
+            (insert chunk))
+          (let (frame)
+            (while (and (process-live-p process)
+                        (setq frame (denops-rpc--take-frame process)))
+              (denops-rpc--dispatch process frame))))
+      (error
+       (let ((detail (error-message-string err)))
+         (process-put process 'denops-error detail)
+         (unwind-protect
+             (denops--logging detail)
+           (delete-process process)))))))
 
 (defun denops-rpc--wait (process predicate operation)
   "Wait for PREDICATE on PROCESS, or signal an error for OPERATION."
@@ -170,23 +187,38 @@
        (vector 0 (if method (vector "invoke" method args) ["void"]))
      (if method (vector 2 "invoke" (vector method args)) [2 "void" []]))))
 
-(defun denops-rpc--request (process method args)
-  "Ask PROCESS to invoke METHOD with ARGS and return its reply."
+(defun denops-rpc--error-text (reply-error)
+  "Extract a useful message from a non-nil RPC REPLY-ERROR."
+  (cond
+   ((hash-table-p reply-error)
+    (or (gethash "message" reply-error)
+        (gethash "name" reply-error)
+        (and (> (hash-table-count reply-error) 0) reply-error)
+        "unspecified server error"))
+   ((and (vectorp reply-error) (= (length reply-error) 2)
+         (stringp (aref reply-error 1)))
+    (aref reply-error 1))
+   (t reply-error)))
+
+(defun denops-rpc--request (process method args &optional operation)
+  "Invoke METHOD with ARGS on PROCESS and return its reply.
+Use OPERATION, or METHOD if omitted, to describe failures."
   (let* ((id (1+ (process-get process 'denops-id)))
          (pending (process-get process 'denops-pending))
-         (reply (list nil)))
+         (reply (list nil))
+         (operation (or operation method)))
     (process-put process 'denops-id id)
-    (puthash id reply pending)
     (unwind-protect
         (progn
+          (puthash id reply pending)
           (denops-rpc--send
            process
            (if (eq (process-get process 'denops-protocol) 'json)
                (vector id (vector "invoke" method args))
              (vector 0 id "invoke" (vector method args))))
-          (denops-rpc--wait process (lambda () (car reply)) method)
+          (denops-rpc--wait process (lambda () (car reply)) operation)
           (when (cddr reply)
-            (error "Denops %s: %s" method (cddr reply)))
+            (error "Denops %s: %s" operation (denops-rpc--error-text (cddr reply))))
           (cadr reply))
       (remhash id pending))))
 

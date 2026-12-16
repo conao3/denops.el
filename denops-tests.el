@@ -29,6 +29,8 @@
 (require 'cort)
 (require 'denops)
 
+(declare-function msgpack-encode "ext:msgpack" (obj))
+
 (defun denops-tests--fragmented-replies (protocol)
   "Feed split and coalesced replies in PROTOCOL to a connection."
   (let* ((buffer (generate-new-buffer " *denops test frames*"))
@@ -63,16 +65,21 @@
       (delete-process process)
       (kill-buffer buffer))))
 
-(cort-deftest denops-tests-framed-replies
+(cort-deftest denops-tests-json-framed-replies
   '((:equal (denops-tests--fragmented-replies 'json)
-            '(nil ((t "日本語 \"quoted\" [brackets]")
-                   (t [:json-false]) 0)))
-    (:equal (denops-tests--fragmented-replies 'msgpack)
             '(nil ((t "日本語 \"quoted\" [brackets]")
                    (t [:json-false]) 0)))))
 
+;; CI installs the optional codec; JSON-only checkouts can run the rest.
+(when (require 'msgpack nil t)
+  (cort-deftest denops-tests-msgpack-framed-replies
+    '((:equal (denops-tests--fragmented-replies 'msgpack)
+              '(nil ((t "日本語 \"quoted\" [brackets]")
+                     (t [:json-false]) 0))))))
+
 (defun denops-tests--startup (protocol ready)
-  "Run startup in PROTOCOL with a mock server that becomes READY or times out."
+  "Run startup in PROTOCOL with a mock server.
+READY selects a successful handshake, timeout, quit, or plugin load error."
   (let ((denops--buffer nil)
         (denops--process nil)
         (denops--server-process nil)
@@ -85,7 +92,10 @@
         (denops--starting nil)
         managed connection frames outcome)
     (unwind-protect
-        (cl-letf (((symbol-function 'denops--start-local-server)
+        (cl-letf (((symbol-function 'denops-rpc--check-protocol)
+                   ;; Test startup framing independently of the optional codec.
+                   #'ignore)
+                  ((symbol-function 'denops--start-local-server)
                    (lambda ()
                      (setq managed (make-process :name "denops-test-server"
                                                  :command '("cat") :noquery t
@@ -110,6 +120,7 @@
                      (cond
                       ((equal frame (if (eq protocol 'json)
                                         [0 ["void"]] [2 "void" []]))
+                       (when (eq ready 'quit) (signal 'quit nil))
                        (when ready
                          (denops-rpc--dispatch
                           process (if (eq protocol 'json)
@@ -120,10 +131,15 @@
                       ((equal frame (if (eq protocol 'json)
                                         [1 ["invoke" "load" ["test" "/plugins/test/main.ts"]]]
                                       [0 1 "invoke" ["load" ["test" "/plugins/test/main.ts"]]]))
-                       (denops-rpc--dispatch process (if (eq protocol 'json)
-                                                         [1 [nil nil]] [1 1 nil nil])))))))
+                       (let ((err (and (eq ready 'load-error) "cannot load test")))
+                         (denops-rpc--dispatch process (if (eq protocol 'json)
+                                                           (vector 1 (vector nil err))
+                                                         (vector 1 1 err nil)))))))))
           (setq outcome (condition-case err
-                            (progn (denops-start-server) 'ready)
+                            (progn
+                              (denops-start-server)
+                              (if (denops-connected-p) 'ready 'not-ready))
+                          (quit 'quit)
                           (error (error-message-string err))))
           (when (eq outcome 'ready) (denops-stop-server))
           (list outcome (nreverse frames) (process-live-p connection)
@@ -142,7 +158,14 @@
                      [0 1 "invoke" ["load" ["test" "/plugins/test/main.ts"]]])
                     nil nil nil nil nil))
     (:equal (denops-tests--startup 'msgpack nil)
-            '("Denops handshake: timed out" ([2 "void" []]) nil nil nil nil nil))))
+            '("Denops handshake: timed out" ([2 "void" []]) nil nil nil nil nil))
+    (:equal (denops-tests--startup 'json 'quit)
+            '(quit ([0 ["void"]]) nil nil nil nil nil))
+    (:equal (denops-tests--startup 'json 'load-error)
+            '("Denops load test: cannot load test"
+              ([0 ["void"]] [7 ["" ""]]
+               [1 ["invoke" "load" ["test" "/plugins/test/main.ts"]]])
+              nil nil nil nil nil))))
 
 (cort-deftest denops-tests-setline
   '((:equal (with-temp-buffer
@@ -153,5 +176,153 @@
                       (denops-method--setline 5 "fifth")
                       (buffer-string))))
             '(0 1 0 "one\nsecond\nthird\nfour\nfifth"))))
+
+(cl-defmacro denops-tests--with-connection ((process) &body body)
+  "Bind PROCESS to a fake JSON connection and evaluate BODY."
+  (declare (indent 1))
+  (let ((buffer (make-symbol "buffer")))
+    `(let* ((,buffer (generate-new-buffer " *denops test*"))
+            (,process (make-pipe-process :name "denops-test" :buffer ,buffer
+                                         :noquery t)))
+       (unwind-protect
+           (progn
+             (process-put ,process 'denops-protocol 'json)
+             (process-put ,process 'denops-id 0)
+             (process-put ,process 'denops-pending (make-hash-table :test 'eql))
+             ,@body)
+         (delete-process ,process)
+         (when (buffer-live-p ,buffer) (kill-buffer ,buffer))))))
+
+(defun denops-tests--wait-and-recover (failure)
+  "Simulate request FAILURE, then a stale reply and a successful call."
+  (denops-tests--with-connection (process)
+    (let ((denops--process process)
+          (denops--starting nil)
+          (denops-timeout 0)
+          (pending (process-get process 'denops-pending))
+          frames)
+      (process-put process 'denops-ready t)
+      (cl-letf (((symbol-function 'process-send-string)
+                 (lambda (_process wire)
+                   (push wire frames)
+                   (cond
+                    ((= (length frames) 2)
+                     (denops-rpc--filter process
+                                         "[1,[\"stale\",null]]\n[2,[false,null]]\n[2,[true,null]]\n"))
+                    ((eq failure 'quit) (signal 'quit nil))
+                    ((eq failure 'send) (error "Write failed"))))))
+        (let ((first (condition-case err
+                         (denops-request "echo" "call")
+                       (quit 'quit)
+                       (error (error-message-string err)))))
+          (list first (hash-table-count pending)
+                (denops-request "echo" "call" "日本語")
+                (hash-table-count pending) (denops-connected-p)
+                (let ((json-array-type 'vector) (json-false :json-false))
+                  (mapcar #'json-read-from-string (nreverse frames)))))))))
+
+(cort-deftest denops-tests-request-cleanup
+  '((:equal (denops-tests--wait-and-recover 'timeout)
+            '("Denops echo/call: timed out" 0 :json-false 0 t
+              ([1 ["invoke" "dispatch" ["echo" "call" []]]]
+               [2 ["invoke" "dispatch" ["echo" "call" ["日本語"]]]])))
+    (:equal (car (denops-tests--wait-and-recover 'quit)) 'quit)
+    (:equal (cdr (denops-tests--wait-and-recover 'quit))
+            (cdr (denops-tests--wait-and-recover 'timeout)))
+    (:equal (car (denops-tests--wait-and-recover 'send)) "Write failed")
+    (:equal (cdr (denops-tests--wait-and-recover 'send))
+            (cdr (denops-tests--wait-and-recover 'timeout)))))
+
+(cort-deftest denops-tests-structured-errors
+  '((:equal (denops-tests--with-connection (process)
+              (let ((denops--process process) (denops--starting nil))
+                (process-put process 'denops-ready t)
+                (cl-letf (((symbol-function 'process-send-string)
+                           (lambda (_process _wire)
+                             (denops-rpc--filter
+                              process
+                              "[1,[null,{\"name\":\"TypeError\",\"message\":\"not found\"}]]"))))
+                  (list
+                   (condition-case err (denops-request "echo" "call")
+                     (error (error-message-string err)))
+                   (hash-table-count (process-get process 'denops-pending))
+                   (denops-connected-p)))))
+            '("Denops echo/call: not found" 0 t))
+    (:equal (denops-rpc--error-text [0 "not found"]) "not found")
+    (:equal (denops-rpc--error-text (make-hash-table)) "unspecified server error")))
+
+(cort-deftest denops-tests-managed-server-output
+  '((:equal (denops-tests--with-connection (process)
+              (with-temp-buffer
+                (let ((denops--buffer (current-buffer)))
+                  (string-match "before" "before")
+                  (denops--server-filter process "starting\n127.0.0.")
+                  (let ((before (process-get process 'denops-port)))
+                    (denops--server-filter process "1:12345\r\nnext")
+                    (list before
+                          (process-get process 'denops-port)
+                          (process-get process 'denops-output)
+                          (string-suffix-p "starting\n" (buffer-string))
+                          (match-string 0 "before"))))))
+            '(nil 12345 "next" t "before"))))
+
+(cort-deftest denops-tests-connection-status-and-stale-sentinel
+  '((:equal (denops-tests--with-connection (process)
+              (denops-tests--with-connection (old)
+                (let ((denops--process process)
+                      (denops--starting nil)
+                      (denops--server-process nil)
+                      (denops--current-buffer nil)
+                      (denops--buffer nil))
+                  (let ((before (denops-connected-p)))
+                    (process-put process 'denops-ready t)
+                    (delete-process old)
+                    (denops--sentinel old "finished")
+                    (let ((ready (denops-connected-p))
+                          (starting (let ((denops--starting t)) (denops-connected-p))))
+                      (denops-stop-server)
+                      (list before ready starting (denops-connected-p)))))))
+            '(nil t nil nil))))
+
+(cort-deftest denops-tests-server-close-reaches-pending-call
+  '((:equal (denops-tests--with-connection (process)
+              (denops-tests--with-connection (server)
+                (let ((denops--process process)
+                      (denops--server-process server)
+                      (denops--starting nil)
+                      (denops--current-buffer nil)
+                      (denops--buffer nil))
+                  (process-put process 'denops-ready t)
+                  (cl-letf (((symbol-function 'process-send-string)
+                             (lambda (_process _wire)
+                               (process-put server 'denops-error "Deno stopped")
+                               (delete-process server)
+                               (denops--sentinel server "finished"))))
+                    (list (condition-case err (denops-request "echo" "call")
+                            (error (error-message-string err)))
+                          (hash-table-count (process-get process 'denops-pending))
+                          (denops-connected-p))))))
+            '("Denops echo/call: Deno stopped" 0 nil))))
+
+(cort-deftest denops-tests-invalid-configuration
+  '((:equal (condition-case err (denops-rpc--check-protocol 'other)
+              (user-error (error-message-string err)))
+            "Unsupported Denops protocol: other")
+    (:equal (cl-letf (((symbol-function 'require) #'ignore))
+              (condition-case err (denops-rpc--check-protocol 'msgpack)
+                (user-error (error-message-string err))))
+            "Denops MessagePack transport requires the msgpack package")
+    (:equal (let ((denops--process nil) (denops--starting nil)
+                  (denops--server-process nil) (denops--current-buffer nil)
+                  (denops-server-host 'local) (denops-server-directory nil)
+                  (denops-server-port 0) (denops-server-protocol 'json)
+                  (denops--buffer nil))
+              (unwind-protect
+                  (cl-letf (((symbol-function 'denops--connect)
+                             (lambda (&rest _) (error "Unexpected connection attempt"))))
+                    (condition-case err (denops-start-server)
+                      (user-error (error-message-string err))))
+                (when (buffer-live-p denops--buffer) (kill-buffer denops--buffer))))
+            "Invalid Denops port: 0 (external servers require a nonzero port)")))
 
 ;;; denops-tests.el ends here
