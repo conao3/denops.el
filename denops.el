@@ -187,7 +187,7 @@
   (denops--logging "Disconnected"))
 
 (defun denops-connected-p ()
-  "Return non-nil if the Denops connection is ready for plugin calls."
+  "Return non-nil if the Denops connection is ready for plugin requests."
   (and (not denops--starting)
        denops--process
        (eq (process-status denops--process) 'open)
