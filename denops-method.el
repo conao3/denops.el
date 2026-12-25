@@ -43,18 +43,21 @@
   (let ((lines (if (stringp lines) (list lines) (append lines nil))))
     (with-current-buffer denops--current-buffer
       (save-excursion
-        (goto-char (point-min))
-        (if (or (< number 1) (> (forward-line (1- number)) 0))
-            1
-          (when (and lines (eobp) (not (bolp)))
-            (newline))
-          (while lines
-            (delete-region (point) (line-end-position))
-            (insert (pop lines))
-            (if (eobp)
-                (when lines (newline))
-              (forward-line 1)))
-          0)))))
+        (save-restriction
+          (widen)
+          (goto-char (point-min))
+          (if (or (< number 1) (> (forward-line (1- number)) 0))
+              1
+            ;; `newline' can fill or expand abbrevs in the inserted text.
+            (when (and lines (eobp) (not (bolp)))
+              (insert "\n"))
+            (while lines
+              (delete-region (point) (line-end-position))
+              (insert (pop lines))
+              (if (eobp)
+                  (when lines (insert "\n"))
+                (forward-line 1)))
+            0))))))
 
 (defun denops-method--call (process name args)
   "Handle a host call on PROCESS to NAME with ARGS."

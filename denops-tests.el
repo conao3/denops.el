@@ -177,6 +177,34 @@ READY selects a successful handshake, timeout, quit, or plugin load error."
                       (buffer-string))))
             '(0 1 0 "one\nsecond\nthird\nfour\nfifth"))))
 
+(cort-deftest denops-tests-setline-literal-text
+  '((:equal (with-temp-buffer
+              (let ((denops--current-buffer (current-buffer))
+                    (fill-column 10))
+                (auto-fill-mode 1)
+                (list (denops-method--setline 1 ["aaaa bbbb cccc" "end"])
+                      (buffer-string))))
+            '(0 "aaaa bbbb cccc\nend"))
+    (:equal (with-temp-buffer
+              (let ((denops--current-buffer (current-buffer))
+                    (local-abbrev-table (make-abbrev-table)))
+                (define-abbrev local-abbrev-table "foo" "expanded")
+                (abbrev-mode 1)
+                (list (denops-method--setline 1 "foo")
+                      (denops-method--setline 2 "end")
+                      (buffer-string))))
+            '(0 0 "foo\nend"))))
+
+(cort-deftest denops-tests-setline-narrowed-buffer
+  '((:equal (with-temp-buffer
+              (let ((denops--current-buffer (current-buffer)))
+                (insert "one\ntwo\nthree")
+                (narrow-to-region 5 8)
+                (list (denops-method--setline 1 "first")
+                      (buffer-string)
+                      (progn (widen) (buffer-string)))))
+            '(0 "two" "first\ntwo\nthree"))))
+
 (cl-defmacro denops-tests--with-connection ((process) &body body)
   "Bind PROCESS to a fake JSON connection and evaluate BODY."
   (declare (indent 1))
