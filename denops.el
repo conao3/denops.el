@@ -204,15 +204,6 @@ may still finish the operation."
   (denops-rpc--request denops--process "dispatch" (vector plugin method (vconcat args))
                        (format "%s/%s" plugin method)))
 
-(defun denops--send-notify (type command args)
-  "Send an invoke notification for COMMAND with ARGS.
-TYPE must be \"invoke\"."
-  (unless (equal type "invoke")
-    (error "Unsupported Denops notification type: %s" type))
-  (unless (denops-connected-p)
-    (user-error "Denops is disconnected or still starting"))
-  (denops-rpc--notify denops--process command (vconcat args)))
-
 (provide 'denops)
 
 ;;; denops.el ends here

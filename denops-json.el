@@ -39,9 +39,12 @@
   (if (keywordp (car obj))
       (let (pairs)
         (while obj
-          (push (cons (json-encode (pop obj))
-                      (denops-json-encode (pop obj)))
-                pairs))
+          (let ((key (pop obj)))
+            (when (keywordp key)
+              (setq key (substring (symbol-name key) 1)))
+            (push (cons (json-encode key)
+                        (denops-json-encode (pop obj)))
+                  pairs)))
         (format "{%s}"
                 (mapconcat
                  (lambda (elm) (format "%s:%s" (car elm) (cdr elm)))

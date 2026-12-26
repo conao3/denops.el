@@ -28,6 +28,12 @@
 (require 'cl-lib)
 (require 'cort)
 (require 'denops)
+(require 'denops-json)
+
+(cort-deftest denops-tests-json-false
+  '((:equal (denops-json-encode '(:json-false 1)) "{\"json-false\":1}")
+    (:equal (denops-json-encode '(:a :json-false :json-false 2))
+            "{\"a\":false,\"json-false\":2}")))
 
 (declare-function msgpack-encode "ext:msgpack" (obj))
 
@@ -250,16 +256,14 @@ READY selects a successful handshake, timeout, quit, or plugin load error."
                   (mapcar #'json-read-from-string (nreverse frames)))))))))
 
 (cort-deftest denops-tests-request-cleanup
-  '((:equal (denops-tests--wait-and-recover 'timeout)
-            '("Denops echo/call: timed out" 0 :json-false 0 t
-              ([1 ["invoke" "dispatch" ["echo" "call" []]]]
-               [2 ["invoke" "dispatch" ["echo" "call" ["日本語"]]]])))
-    (:equal (car (denops-tests--wait-and-recover 'quit)) 'quit)
-    (:equal (cdr (denops-tests--wait-and-recover 'quit))
-            (cdr (denops-tests--wait-and-recover 'timeout)))
-    (:equal (car (denops-tests--wait-and-recover 'send)) "Write failed")
-    (:equal (cdr (denops-tests--wait-and-recover 'send))
-            (cdr (denops-tests--wait-and-recover 'timeout)))))
+  (mapcar (lambda (case)
+            `(:equal (denops-tests--wait-and-recover ',(car case))
+                     '(,(cadr case) 0 :json-false 0 t
+                       ([1 ["invoke" "dispatch" ["echo" "call" []]]]
+                        [2 ["invoke" "dispatch" ["echo" "call" ["日本語"]]]]))))
+          '((timeout "Denops echo/call: timed out")
+            (quit quit)
+            (send "Write failed"))))
 
 (cort-deftest denops-tests-structured-errors
   '((:equal (denops-tests--with-connection (process)
