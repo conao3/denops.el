@@ -1,0 +1,43 @@
+{
+  "base": "f6af57319b9fd85b3f84fc3207019da46c5a78bb",
+  "environment": "Codex Cloud VM, Debian 13 x86_64, Emacs 30.1, source load",
+  "dependencies": {
+    "ansi": "d7e30686bf2b5fdec09d3ce0cacea42b1c9949c6",
+    "cort": "8c32160e9462d5214a5c2b9526a1b1c6bed13985",
+    "dash": "d746dd9edcb67a108818beb0cdc78dc1cb466832",
+    "s": "d7c04b84d03481a1ed62ee13dbe595224ccbe57c",
+    "msgpack": "5353a7b2da854c843cbec4536996242001f63471"
+  },
+  "command": "source /tmp/a26621/env; emacs-nox --dump-file $EMACSPATH/*.pdmp -Q --batch -L . -L $D/cort.el -L $D/ansi.el -L $D/msgpack.el -L $D/dash.el -L $D/s.el -l denops-tests.el -f cort-test-run",
+  "runs": 10,
+  "passed_per_run": 25,
+  "failed": 0,
+  "errored": 0,
+  "observed_flakes": [],
+  "exit_codes": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  ],
+  "wall_ns": [
+    681705666,
+    592041610,
+    597439927,
+    576706166,
+    649816177,
+    659089293,
+    476339526,
+    541039947,
+    584102760,
+    452188144
+  ],
+  "median_wall_ns": 588072185.0,
+  "timing": "Fresh bash and Emacs per run including startup, after one warmup. README Cort suite with MessagePack. Keg unavailable."
+}

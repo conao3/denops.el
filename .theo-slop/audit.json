@@ -1,0 +1,35 @@
+{
+  "stage": 1,
+  "scope": ".dir-locals.el, Keg, Makefile, denops{,-json,-method,-rpc,-subr,-tests,-var}.el",
+  "findings": [
+    {
+      "id": 1,
+      "category": "Unused wrapper",
+      "location": "denops.el:207-214",
+      "evidence": "denops--send-notify accepts only invoke and repeats the readiness guard in denops-request. No tracked caller uses it. Startup calls denops-rpc--notify directly with nil method. Preserve the startup path."
+    },
+    {
+      "id": 2,
+      "category": "Legacy encoder",
+      "location": "denops-json.el:29-58",
+      "evidence": "Only this module references denops-json-encode. RPC sends through json-encode at denops-rpc.el:83. The separate denops-json feature exports a public function, so repository reachability alone cannot establish safe removal."
+    },
+    {
+      "id": 3,
+      "category": "Invalid JSON",
+      "location": "denops-json.el:37-50",
+      "evidence": "With denops-json loaded, (denops-json-encode '(:json-false 1)) returns {false:1} on Emacs 30.1. A leading sentinel triggers plist handling and the key is unquoted. JSON object keys must be strings. Confirm sentinel and plist semantics with a regression case. The active RPC sender bypasses this code."
+    },
+    {
+      "id": 4,
+      "category": "Repeated test setup",
+      "location": "denops-tests.el:252-262",
+      "evidence": "Five assertions run denops-tests--wait-and-recover seven times for three cases. Timeout runs three times, quit and send twice each. Each allocates a pipe and submits two calls. Compare each complete outcome to explicit expectations once while retaining all checks on recovery, wire data and pending state."
+    }
+  ],
+  "no_findings": [
+    "unfalsifiable tests",
+    "comments repeating code",
+    "fixed sleeps"
+  ]
+}

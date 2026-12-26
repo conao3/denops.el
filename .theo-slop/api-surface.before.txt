@@ -1,0 +1,18 @@
+Base f6af57319b9fd85b3f84fc3207019da46c5a78bb
+Features: denops denops-json denops-method denops-rpc denops-subr denops-var
+Group: denops
+Autoloaded interactive commands:
+(denops-start-server)
+(denops-stop-server)
+Functions:
+(denops-connected-p)
+(denops-request plugin method &rest args)
+(denops-json-encode obj) [separate denops-json feature]
+Options and default forms:
+denops-server-host 'local
+denops-server-port 50635
+denops-server-directory nil
+denops-deno-program "deno"
+denops-server-protocol 'json
+denops-timeout 30
+denops-load-path (list (locate-user-emacs-file "denops"))
