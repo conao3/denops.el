@@ -1,0 +1,48 @@
+{
+  "stage": 2,
+  "auditor_commit": "b4cd7d31d7112b5675dcf32a8777d6b8d0b286a2",
+  "counts": {"survived": 3, "disproved": 0, "vetoed": 1},
+  "findings": [
+    {
+      "id": 1,
+      "status": "survived",
+      "location": "denops.el:207-214",
+      "reason": "Private helper with no tracked caller or dynamic dispatch route. Only the wrapper is dead in this tree. Keep the RPC notifier and startup handshake."
+    },
+    {
+      "id": 2,
+      "status": "vetoed",
+      "location": "denops-json.el:29-58",
+      "reason": "External callers can require denops-json and call denops-json-encode. Removing the feature or function breaks public API."
+    },
+    {
+      "id": 3,
+      "status": "survived",
+      "location": "denops-json.el:37-50",
+      "reason": "A plist key of :json-false produces an unquoted false token even after an ordinary key. Emacs 30.1 rejects both outputs with json-parse-error. Preserve false values."
+    },
+    {
+      "id": 4,
+      "status": "survived",
+      "location": "denops-tests.el:224-262",
+      "reason": "Seven independent fixtures cover three deterministic outcomes. One full comparison per outcome saves four pipes and eight requests without shortening waits."
+    }
+  ],
+  "supplementary_leads": [
+    {
+      "source": "10wh.md",
+      "status": "survived",
+      "scope": "Large complete frame benchmark only. Parser replacement has unresolved compatibility differences.",
+      "paired_speedups": [9.581, 7.953, 7.686, 7.471, 6.692, 6.333, 8.140, 8.227, 7.113, 8.650, 8.079, 4.244],
+      "median_speedup": 7.819
+    },
+    {
+      "source": "ci-wins.md",
+      "status": "disproved",
+      "scope": "No verified CI speedup. Savings depend on overlapping superseded runs."
+    }
+  ],
+  "verification": {"emacs": "30.1", "cort_passed": 25, "failed": 0, "errored": 0, "msgpack": true},
+  "victim_sleep_changes": 0,
+  "workflow_actions_lock_needed": false
+}
